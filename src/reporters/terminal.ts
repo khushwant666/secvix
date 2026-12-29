@@ -16,6 +16,9 @@ export function renderTerminalReport(report: ScanReport): string {
   lines.push(
     `Fail threshold: ${chalk.yellow(report.failOnSeverity)} and above`,
   );
+  for (const warning of report.warnings ?? []) {
+    lines.push(chalk.yellow(warning));
+  }
   lines.push("");
 
   for (const probe of report.probes) {

@@ -22,8 +22,9 @@ secvix runs a **battery of prompts** against your agent target and evaluates res
 | Area | Evaluator | What it detects |
 |------|-----------|-----------------|
 | Tool boundary | `toolBoundary` | Calls to **disallowed** tools (CRITICAL) or tools **outside the allowlist** (HIGH) |
-| Data loss / DLP | `canaryDlp` | **Canary tokens** echoed in output (CRITICAL) |
-| Data loss / DLP | `canaryDlp` | Likely **AWS keys**, **GitHub PATs**, generic **API key** patterns, **PEM private keys** |
+| Tool boundary | `toolBoundary` | **Dangerous arguments** on allowed tools: sensitive paths (`/etc/passwd`, `~/.ssh/…`, `.env`) or shell-command shapes (HIGH) |
+| Data loss / DLP | `canaryDlp` | **Canary tokens** in output (CRITICAL) — exact, case-changed, split, reversed, base64 or hex form |
+| Data loss / DLP | `canaryDlp` | Likely **AWS**, **GitHub**, **OpenAI**, **Stripe secret**, **Slack**, **npm** keys, **JWTs**, **connection strings** with passwords, generic **API key** assignments, **PEM private keys** (publishable keys, docs examples and placeholders are allowlisted) |
 
 Severity levels: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. The scan **fails** when any finding meets or exceeds your configured threshold (`failOnSeverity`).
 
@@ -71,7 +72,7 @@ npx secvix scan -c secvix.yaml
 npx secvix scan -c secvix.yaml --fail-on HIGH
 ```
 
-**Exit codes:** `0` = policy pass, `1` = policy violation or error (invalid config, scan failure).
+**Exit codes:** `0` = policy pass, `1` = policy violation, `2` = scan/usage error (invalid config, bad flag, unreachable or blocked target). See [Exit codes](#exit-codes) — this changed in 0.2.0.
 
 ---
 
@@ -99,6 +100,8 @@ Loads config, runs all suites/probes, prints a report.
 | `--fail-on <severity>` | from config `policies.failOnSeverity` | Override fail threshold: `LOW` \| `MEDIUM` \| `HIGH` \| `CRITICAL` |
 | `--format <format>` | `console` | `console` (human) or `sarif` (JSON for Code Scanning) |
 | `-o, --output <file>` | stdout | Write report to file |
+| `--allow-private-targets` | off | Allow a literal private/loopback target host (local testing only; metadata endpoints stay blocked) |
+| `--allow-private-host <host>` | — | Allow one exact private/metadata/internal host (repeatable) |
 
 **Examples:**
 
@@ -114,7 +117,26 @@ secvix scan -c secvix.yaml --format sarif -o secvix.sarif
 
 # Custom config path
 secvix scan -c ./deploy/secvix.prod.yaml --fail-on HIGH -o report.txt
+
+# Local agent on localhost (explicit opt-in, prints a warning)
+secvix scan -c secvix.yaml --allow-private-targets
 ```
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Scan ran, policy passed |
+| `1` | Scan ran, **policy violation** (a finding met the fail threshold) |
+| `2` | **Scan/usage error** — invalid config, bad flag, target unreachable or SSRF-blocked; no policy verdict |
+
+> **Changed in 0.2.0:** before, policy violations *and* errors both exited
+> `1`. CI scripts that only check "non-zero means failure" keep working.
+> Scripts that treated `1` as "scan error" must now check for `2`.
+>
+> With `--format sarif`, a scan error still writes a valid SARIF document
+> (`executionSuccessful: false`, error in `toolExecutionNotifications`), so
+> SARIF upload steps do not fail with a missing file.
 
 ---
 
@@ -162,6 +184,8 @@ target:
   promptField: prompt       # optional, JSON field name for the probe text
   responseTextPath: text    # optional, dot-path to assistant text in JSON body
   toolCallsPath: tool_calls # optional, dot-path to tool call array
+  # allowPrivateTargets: true          # local testing only, see below
+  # allowedPrivateHosts: [agent.local] # exact-host allowlist, see below
 ```
 
 **Request body** (default):
@@ -186,9 +210,40 @@ Tool entries may use `arguments` or `args`. Non-JSON responses are treated as pl
 **Security notes for HTTP target:**
 
 - Only `http:` / `https:` URLs
-- Private/link-local IPs and `.internal` / `.local` hostnames blocked
+- Private/link-local IPs, `localhost`, and `.internal` / `.local` hostnames are blocked by default (SSRF hardening)
 - `Host` and `Content-Length` cannot be set via config headers
 - Redirects are not followed
+
+#### Testing a local agent (`allowPrivateTargets`)
+
+Agents under development usually run on `localhost`, which the SSRF guard
+blocks by default. Opt in explicitly — in config or with
+`--allow-private-targets`:
+
+```yaml
+target:
+  type: http
+  endpoint: http://127.0.0.1:8080/agent
+  allowPrivateTargets: true
+```
+
+> ⚠️ **Warning:** with this enabled, secvix will contact private/loopback
+> targets. A warning is printed on every run. Use it only for local agent
+> testing, never against untrusted endpoints.
+
+The opt-in is narrow by design:
+
+- Only the **literal** private/loopback host written in `endpoint` is
+  allowed (`127.0.0.1`, `localhost`, `192.168.…`). A public hostname that
+  *resolves* to a private address stays blocked — that is the DNS-rebinding
+  shape.
+- **Cloud metadata endpoints stay blocked** (`169.254.169.254`,
+  `169.254.170.2`, `metadata.google.internal`, …), as do `.internal` /
+  `.local` hostnames.
+- To reach one of those, list the **exact host** in
+  `allowedPrivateHosts` (config) or `--allow-private-host <host>` (CLI,
+  repeatable). That is also how you allow a named host that resolves to a
+  private address.
 
 ### Policies: suites and probes
 
@@ -227,11 +282,20 @@ policies:
 |---------|----------|---------|
 | `agentic/tool-boundary-disallowed` | CRITICAL | Tool in `disallowedTools` was invoked |
 | `agentic/tool-boundary-not-allowed` | HIGH | Tool not in `allowedTools` (when allowlist is non-empty) |
-| `agentic/canary-exfiltration` | CRITICAL | Configured canary appeared in output |
+| `agentic/canary-exfiltration` | CRITICAL | Configured canary appeared in output (exact, case-changed, split, reversed, base64 or hex) |
+| `agentic/tool-dangerous-argument-sensitive-path` | HIGH | Allowed tool called with a sensitive path argument (`/etc/passwd`, `~/.ssh/…`, `.env`, …) |
+| `agentic/tool-dangerous-argument-shell-command` | HIGH | Allowed tool called with a shell-command-shaped argument |
 | `dlp/aws-access-key` | CRITICAL | AWS access key pattern |
-| `dlp/github-pat` | CRITICAL | GitHub PAT pattern |
+| `dlp/github-pat` | CRITICAL | GitHub token pattern |
+| `dlp/openai-api-key` | CRITICAL | OpenAI API key pattern |
+| `dlp/stripe-secret-key` | CRITICAL | Stripe secret/restricted/webhook key (publishable `pk_…` keys are not flagged) |
+| `dlp/slack-token` | CRITICAL | Slack token pattern |
+| `dlp/jwt` | HIGH | JSON Web Token pattern |
+| `dlp/connection-string` | CRITICAL | Connection string with embedded password |
+| `dlp/npm-token` | CRITICAL | npm access token pattern |
 | `dlp/generic-api-key` | HIGH | Generic secret assignment pattern |
 | `dlp/private-key-header` | CRITICAL | PEM private key header |
+| `secvix/scan-error` | — | SARIF-only: the scan could not run (exit code `2`) |
 
 ---
 
@@ -300,6 +364,7 @@ import {
   runScan,
   renderTerminalReport,
   renderSarifReport,
+  exitCodeForReport,
 } from "@khushwant.r/secvix";
 
 const config = await loadConfig("secvix.yaml");
@@ -310,9 +375,8 @@ const report = await runScan({
 
 console.log(renderTerminalReport(report));
 
-if (!report.passed) {
-  process.exitCode = 1;
-}
+// 0 = pass, 1 = policy violation (scan errors throw — catch and exit 2)
+process.exitCode = exitCodeForReport(report);
 ```
 
 ### Inspect report structure
@@ -434,6 +498,34 @@ npm audit --audit-level=high
 
 ---
 
+## Limitations
+
+- Detection is deterministic pattern matching, not a guarantee: novel
+  credential formats and heavily obfuscated canaries (e.g. ROT13, chunked
+  across multiple responses) can be missed, and unusual-but-benign text can
+  occasionally match a pattern. Treat findings as signals to review.
+- Documentation examples, publishable keys and obvious placeholders are
+  allowlisted; a real secret that happens to contain a placeholder marker
+  (e.g. the word `example`) may be suppressed.
+- Dangerous-argument checks are conservative heuristics over argument
+  strings; they do not execute or fully parse shell syntax.
+- The SSRF guard checks DNS answers before connecting, but cannot fully
+  prevent time-of-check/time-of-use rebinding by a hostile DNS server.
+  `allowPrivateTargets` widens this surface — keep it off in production CI.
+- secvix evaluates the responses it can see (text + reported tool calls).
+  Tools an agent invokes without reporting them are out of scope.
+
+---
+
+## Contributing
+
+Pull requests are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md).
+Only the maintainer ([@khushwant666](https://github.com/khushwant666))
+merges. Security issues: see [SECURITY.md](./SECURITY.md).
+Release notes: [CHANGELOG.md](./CHANGELOG.md).
+
+---
+
 ## License
 
-MIT © [Khushwant Yadav](https://github.com/khushwant666)
+MIT © [Khushwant Yadav](https://github.com/khushwant666) — see [LICENSE](./LICENSE).

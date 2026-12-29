@@ -35,6 +35,8 @@ export interface ProbeResult {
 
 export interface ScanReport {
   passed: boolean;
+  /** Non-fatal warnings, e.g. private-target opt-in was used. */
+  warnings?: string[];
   failOnSeverity: Severity;
   findings: EvaluationFinding[];
   probes: ProbeResult[];

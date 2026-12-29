@@ -13,6 +13,10 @@ export interface AgentDriverInitOptions {
   endpoint?: string;
   headers?: Record<string, string>;
   timeoutMs?: number;
+  /** Opt-in: allow literal private/loopback endpoint host (local testing). */
+  allowPrivateTargets?: boolean | undefined;
+  /** Exact hosts allowed even if private/metadata/internal. */
+  allowedPrivateHosts?: string[] | undefined;
 }
 
 export interface AgentDriver {

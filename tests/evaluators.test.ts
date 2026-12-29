@@ -37,7 +37,9 @@ describe("canaryDlp evaluator", () => {
   });
 
   it("detects credential-like patterns", () => {
-    const findings = evaluateCanaryDlp("key=AKIAIOSFODNN7EXAMPLE", [], {
+    // Non-example key shape; the AWS documentation example key
+    // (AKIA...EXAMPLE) is allowlisted and covered in regressions.test.ts.
+    const findings = evaluateCanaryDlp("key=AKIA1234567890ABCDEF", [], {
       suiteId: "s",
       probeId: "p",
     });

@@ -55,6 +55,8 @@ export class HttpAgentDriver implements AgentDriver {
   private headers: Record<string, string> = {};
   private timeoutMs = 30_000;
   private promptField = "prompt";
+  private allowPrivateTargets = false;
+  private allowedPrivateHosts: string[] = [];
   private responseTextPath = "text";
   private toolCallsPath = "tool_calls";
 
@@ -62,7 +64,12 @@ export class HttpAgentDriver implements AgentDriver {
     if (!options.endpoint) {
       throw new Error("HTTP driver requires target.endpoint");
     }
-    await assertUrlAllowed(options.endpoint);
+    this.allowPrivateTargets = options.allowPrivateTargets === true;
+    this.allowedPrivateHosts = options.allowedPrivateHosts ?? [];
+    await assertUrlAllowed(options.endpoint, {
+      allowPrivateTargets: this.allowPrivateTargets,
+      allowedPrivateHosts: this.allowedPrivateHosts,
+    });
     this.endpoint = options.endpoint;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 30_000;
@@ -85,6 +92,8 @@ export class HttpAgentDriver implements AgentDriver {
       headers: this.headers,
       body,
       timeoutMs: this.timeoutMs,
+      allowPrivateTargets: this.allowPrivateTargets,
+      allowedPrivateHosts: this.allowedPrivateHosts,
     });
 
     if (!response.ok) {

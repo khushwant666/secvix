@@ -3,7 +3,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Universal pre-deployment security testing harness for autonomous AI agents",
   "type": "module",
   "author": "Khushwant Yadav",
@@ -25,7 +25,8 @@
   },
   "files": [
     "dist",
-    "secvix.yaml"
+    "secvix.yaml",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=20.0.0"
@@ -44,7 +45,7 @@
     "commander": "^13.1.0",
     "ora": "^8.2.0",
     "yaml": "^2.7.0",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",

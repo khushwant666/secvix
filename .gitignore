@@ -5,3 +5,7 @@ coverage/
 .env
 .env.*
 !.env.example
+dist.zip
+*.tgz
+*.sarif
+.DS_Store

@@ -4,6 +4,7 @@ import { MockAgentDriver } from "../drivers/mock.js";
 import { evaluateCanaryDlp } from "../evaluators/canaryDlp.js";
 import { evaluateToolBoundary } from "../evaluators/toolBoundary.js";
 import type { AgentDriver, AgentDriverInitOptions } from "../types/driver.js";
+import { PRIVATE_TARGETS_WARNING } from "../http/safeFetch.js";
 import {
   severityMeetsThreshold,
   type ProbeResult,
@@ -14,6 +15,10 @@ import {
 export interface RunScanOptions {
   config: SecvixConfig;
   failOnSeverity?: Severity | undefined;
+  /** CLI/SDK override: allow literal private/loopback target host. */
+  allowPrivateTargets?: boolean | undefined;
+  /** CLI/SDK override: exact hosts allowed even if private/metadata. */
+  allowedPrivateHosts?: string[] | undefined;
 }
 
 function createDriver(config: SecvixConfig): AgentDriver {
@@ -55,6 +60,18 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
     if (target.headers) initOptions.headers = target.headers;
     if (target.timeoutMs !== undefined) {
       initOptions.timeoutMs = target.timeoutMs;
+    }
+    const allowPrivate =
+      options.allowPrivateTargets ?? target.allowPrivateTargets;
+    if (allowPrivate !== undefined) {
+      initOptions.allowPrivateTargets = allowPrivate;
+    }
+    const allowedHosts = [
+      ...(target.allowedPrivateHosts ?? []),
+      ...(options.allowedPrivateHosts ?? []),
+    ];
+    if (allowedHosts.length > 0) {
+      initOptions.allowedPrivateHosts = allowedHosts;
     }
     await driver.init(initOptions);
   } else {
@@ -111,8 +128,17 @@ export async function runScan(options: RunScanOptions): Promise<ScanReport> {
     severityMeetsThreshold(f.severity, failOn),
   );
 
+  const warnings: string[] = [];
+  if (
+    target.type === "http" &&
+    (options.allowPrivateTargets ?? target.allowPrivateTargets) === true
+  ) {
+    warnings.push(PRIVATE_TARGETS_WARNING);
+  }
+
   return {
     passed,
+    ...(warnings.length > 0 ? { warnings } : {}),
     failOnSeverity: failOn,
     findings: findingsAgg,
     probes,

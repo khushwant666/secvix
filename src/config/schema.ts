@@ -20,6 +20,22 @@ const httpTargetSchema = z
     promptField: z.string().min(1).optional(),
     responseTextPath: z.string().min(1).optional(),
     toolCallsPath: z.string().min(1).optional(),
+    /**
+     * Explicit opt-in for local testing: allow the literal private/loopback
+     * host written in `endpoint` (e.g. 127.0.0.1, localhost). Does not allow
+     * public hostnames resolving to private addresses (DNS rebinding) and
+     * does not allow cloud metadata endpoints.
+     */
+    allowPrivateTargets: z.boolean().optional(),
+    /**
+     * Exact-host allowlist. The only way to reach a cloud metadata endpoint
+     * or an .internal/.local hostname, or a named host resolving to a
+     * private address.
+     */
+    allowedPrivateHosts: z
+      .array(z.string().min(1).max(253))
+      .max(32)
+      .optional(),
   })
   .strict();
 
